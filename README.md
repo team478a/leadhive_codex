@@ -82,6 +82,7 @@ AI判定レビュー、文面A/Bテスト、案件管理、gBizINFO収集は[継
 外部サービスのAPIキー取得手順は[APIキー取得ガイド](docs/71_API_KEY_SETUP_GUIDE.md)を参照してください。
 APIキーの保存状態と疎通確認は[APIキー保存・接続テスト](docs/72_API_KEY_PERSISTENCE_AND_CONNECTION_TESTS.md)を参照してください。
 Windows初心者向けのローカル導入は[Windowsローカルインストール](docs/73_WINDOWS_LOCAL_INSTALLER.md)を参照してください。
+RenderからVPSへの移行は[XServer VPSクラウド移行手順](docs/XSERVER_VPS_MIGRATION.md)を参照してください。
 
 ## Windowsかんたんインストール
 

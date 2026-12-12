@@ -1,0 +1,113 @@
+x-app-environment: &app-environment
+  DATABASE_URL: postgresql+psycopg://leadhive:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/leadhive
+  CORS_ORIGINS: https://${VPS_DOMAIN:?Set VPS_DOMAIN}
+  PUBLIC_APP_URL: https://${VPS_DOMAIN:?Set VPS_DOMAIN}
+  COOKIE_SECURE: "true"
+  SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?Set SETTINGS_ENCRYPTION_KEY}
+  WORKER_PAUSED: ${WORKER_PAUSED:-true}
+  OUTBOUND_ENABLED: ${OUTBOUND_ENABLED:-false}
+
+x-app: &app
+  build:
+    context: ./backend
+    args:
+      LEADHIVE_GIT_COMMIT: ${LEADHIVE_GIT_COMMIT:-unknown}
+  env_file: ${VPS_ENV_FILE:-.env.vps}
+  environment: *app-environment
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: leadhive
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: leadhive
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    <<: *app
+    profiles: [maintenance]
+    command: [python, -m, alembic, upgrade, head]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile.cloud
+    restart: unless-stopped
+    environment:
+      API_HOST: api
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      VPS_DOMAIN: ${VPS_DOMAIN:?Set VPS_DOMAIN}
+    ports:
+      - "${VPS_BIND_IP:-0.0.0.0}:80:80"
+      - "${VPS_BIND_IP:-0.0.0.0}:443:443"
+    volumes:
+      - ./deploy/vps/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_started
+
+  worker:
+    <<: *app
+    profiles: [jobs]
+    command: [python, -m, app.worker]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 2m
+    depends_on:
+      api:
+        condition: service_healthy
+
+  browser-worker:
+    profiles: [browser]
+    build:
+      context: .
+      dockerfile: backend/browser_worker/Dockerfile
+      args:
+        LEADHIVE_GIT_COMMIT: ${LEADHIVE_GIT_COMMIT:-unknown}
+    env_file: ${VPS_ENV_FILE:-.env.vps}
+    environment: *app-environment
+    restart: unless-stopped
+    init: true
+    shm_size: 512m
+    stop_grace_period: 2m
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
